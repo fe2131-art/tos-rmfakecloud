@@ -1,0 +1,79 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # rmfakecloud 0.0.33 is a self-hosted replacement cloud for
+    # reMarkable tablets (reMarkable 1, 2, Paper Pro, Paper Pro
+    # Move, Paper Pure): file synchronisation, a web UI, screen
+    # sharing and passcode reset, without the vendor cloud.
+    # Packaged unmodified from the official ddvk/rmfakecloud
+    # Docker Hub image, version-pinned for amd64 and arm64
+    # (verified from the Docker Hub API), not latest. The image
+    # is about 10 MB per architecture. Licence: AGPL-3.0
+    # (upstream LICENSE bundled verbatim as
+    # upstream-LICENSE.txt). This package is not affiliated with
+    # or endorsed by the reMarkable or rmfakecloud projects.
+    # One container; all state lives in the one app data folder
+    # below, so no external database or service is needed. The
+    # server is a single Go process on container port 3000.
+    # The MQTT port (8883) for old-style screen sharing is not
+    # exposed: it needs TLS certificates and a TCP reverse
+    # proxy on the tablet side, which this package does not
+    # provide; REST screen sharing (tablet software 3.27+)
+    # works through the web UI on the main port.
+    image: ddvk/rmfakecloud:0.0.33
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Web UI only (3000 inside the container) at
+    # http://<NAS>:19199. Plain HTTP, so keep port 19199 on a
+    # trusted LAN only and never expose it directly to the
+    # internet (see the .lang).
+    ports:
+      - "19199:3000"
+    # App data folder: data/ holds the user accounts, the
+    # synchronised documents, blobs and sync state. Back the
+    # whole folder up; deleting it deletes the accounts, the
+    # documents and everything in it.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Configuration by environment only; no credential is set
+    # here. DATADIR is the folder above; PORT is the container
+    # port. JWT_SECRET_KEY is deliberately NOT set: upstream
+    # generates a random signing secret at every start when it
+    # is unset, so all tablet and web logins are invalidated on
+    # every restart and must be signed in again (see the .lang).
+    # A fixed secret must never be packaged: it would be the
+    # same signing key on every NAS. The scratch image has no
+    # shell, so no start-up wrapper can generate and persist
+    # one; this is disclosed in all 26 languages, following
+    # the same pattern as the Vikunja and ConvertX packages.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=3000
+      - DATADIR=/data
+      - LOGLEVEL=info
+    # The image ships no USER (it defaults to root), but the
+    # stock binary needs nothing root-only: it is a static Go
+    # binary (0755), it only writes under DATADIR, and it
+    # listens on the unprivileged port 3000. This package
+    # therefore runs it as 1000:1000, so no root exemption is
+    # needed. The TOS installer is expected to chown the app
+    # data folder to the app user; a live run as uid 1000
+    # cannot be reproduced on this VM's container stack (uid 0
+    # only), so the non-root run rests on this static evidence
+    # plus the live root boot check. See the research file.
+    user: "1000:1000"
+    # No healthcheck key: the image is scratch (only the Go
+    # binary and CA certificates, no shell, no wget/curl) and
+    # the binary has no probe subcommand (only setuser /
+    # listusers / rmuser), so no in-container probe can exist.
+    # The healthcheck exemption is declared in the AppSpec and
+    # the service start is verified by the live boot check
+    # (GET /health returns 200 Working...), stated in Remarks.
+    # The /health endpoint itself exists in the server and
+    # answers 200 once the server is up.
+
+x-app-meta:
+  web:
+    port: 19199
+    protocol: http
